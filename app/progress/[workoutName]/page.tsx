@@ -200,12 +200,14 @@ const WorkoutProgressPage = ({
     );
   });
   const angles = recentPoints.map((dp) => dp.value);
-  // Green or red needs two readings to compare; with fewer there is no trend
-  // to show yet, so the chart stays neutral.
+  // A change smaller than about 5 degrees is within measurement noise (the
+  // usual goniometer rule of thumb), so it is not shown as a trend.
+  const TREND_MIN_DEG = 5;
+  const change = angles.length < 2 ? 0 : angles[angles.length - 1] - angles[0];
   const trend =
-    angles.length < 2
+    angles.length < 2 || Math.abs(change) < TREND_MIN_DEG
       ? "none"
-      : angles[angles.length - 1] >= angles[0]
+      : change > 0
       ? "up"
       : "down";
 
@@ -236,6 +238,10 @@ const WorkoutProgressPage = ({
     },
     scales: {
       y: {
+        // A fixed 0-180 degree axis: auto-scaling turned a 1-degree spread
+        // between readings into what looked like a large swing.
+        min: 0,
+        max: 180,
         title: {
           display: true,
           text: "Degrees",
@@ -243,6 +249,7 @@ const WorkoutProgressPage = ({
           color: "#333",
         },
         ticks: {
+          stepSize: 30,
           callback: (value) => `${value}°`,
           color: "#555",
           font: { size: 14 },
