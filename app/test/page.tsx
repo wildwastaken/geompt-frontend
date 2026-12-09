@@ -3,15 +3,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { Line } from 'react-chartjs-2';
 import "chart.js/auto";
+import type { ChartOptions } from "chart.js";
 import { cn } from "@/lib/utils";
 import Image from 'next/image';
+import { API_URL } from "@/lib/config";
+import type { Measurement } from "@/lib/types";
 
 const WorkoutsPage = () => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [dataPoints, setDataPoints] = useState([]);
-  const [enlargedMedia, setEnlargedMedia] = useState(null);
-  const scrollContainerRef = useRef(null);
-  const clipRefs = useRef([]);
+  const [dataPoints, setDataPoints] = useState<Measurement[]>([]);
+  const [enlargedMedia, setEnlargedMedia] = useState<Measurement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const clipRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const userId = 'Bob_8f0c3aae-30ce-4c6d-b6d1-0c3993e1808d';
   const workoutName = 'knee1';
@@ -20,7 +23,7 @@ const WorkoutsPage = () => {
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const response = await fetch(`http://127.0.0.1:5000/api/users/${userId}/${workoutName}`, {
+        const response = await fetch(`${API_URL}/api/users/${userId}/${workoutName}`, {
           headers: {
             'Content-Type': 'application/json'
           }
@@ -28,9 +31,9 @@ const WorkoutsPage = () => {
         if (!response.ok) {
           throw new Error(`Error: ${response.statusText}`);
         }
-        const data = await response.json();
+        const data: Measurement[] = await response.json();
         // Sort data by timestamp ascending
-        data.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+        data.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
         setDataPoints(data);
       } catch (error) {
         console.error("Failed to fetch data:", error);
@@ -40,7 +43,7 @@ const WorkoutsPage = () => {
   }, [userId, workoutName]);
 
   // Assign fake dates based on today's date minus 14 days
-  const assignFakeDates = (num) => {
+  const assignFakeDates = (num: number) => {
     const dates = [];
     const today = new Date();
     for (let i = num - 1; i >= 0; i--) {
@@ -69,7 +72,7 @@ const WorkoutsPage = () => {
     ],
   };
 
-  const chartOptions = {
+  const chartOptions: ChartOptions<'line'> = {
     responsive: true,
     plugins: {
       legend: { display: false },
@@ -173,7 +176,7 @@ const WorkoutsPage = () => {
                     <div 
                       key={index} 
                       className="flex-shrink-0 relative transition-transform duration-300 hover:scale-105"
-                      ref={el => clipRefs.current[index] = el}
+                      ref={el => { clipRefs.current[index] = el; }}
                     >
                       <div className="border-2 border-gray-300 rounded-lg p-3">
                         <div className="relative cursor-pointer" onClick={() => setEnlargedMedia(clip)}>

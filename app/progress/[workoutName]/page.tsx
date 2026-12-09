@@ -3,10 +3,13 @@
 import { useState, useRef, useEffect } from "react";
 import { Line } from "react-chartjs-2";
 import "chart.js/auto";
+import type { ChartOptions } from "chart.js";
 import Image from "next/image";
 import LiveVideoFrame from "@/components/ui/LiveVideoFrame";
 import exercisesData from "@/public/rom_exercises.json";
 import BackArrow from "@/components/ui/BackArrow";
+import { API_URL } from "@/lib/config";
+import type { Measurement, Side } from "@/lib/types";
 
 const WorkoutProgressPage = ({
     params,
@@ -18,13 +21,14 @@ const WorkoutProgressPage = ({
   const [processingType, setProcessingType] = useState("");
   const [description, setDescription] = useState("");
   const [title, setTitle] = useState("");
-  const [dataPoints, setDataPoints] = useState([]);
-  const [enlargedMedia, setEnlargedMedia] = useState(null);
-  const scrollContainerRef = useRef(null);
-  const clipRefs = useRef([]);
+  const [dataPoints, setDataPoints] = useState<Measurement[]>([]);
+  const [enlargedMedia, setEnlargedMedia] = useState<Measurement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const clipRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [userId, setUserId] = useState("");
-  const [userName, setUserName] = useState("");
   const [aiMessage, setAiMessage] = useState("");
+  const [side, setSide] = useState<Side>("right"); // the side being measured and shown
+  const sideStorageKey = `side:${workoutName}`; // the choice is remembered per workout
 
   // Fetch exercise data
   useEffect(() => {
@@ -44,20 +48,30 @@ const WorkoutProgressPage = ({
     if (storedUserId) {
       setUserId(storedUserId);
     }
-    const storedUserName = localStorage.getItem("name");
-    if (storedUserName) {
-      setUserName(storedUserName);
-    }
   }, []);
+
+  // Restore the side chosen last time for this workout. Done in an effect
+  // because localStorage does not exist while the page renders on the server.
+  useEffect(() => {
+    const storedSide = localStorage.getItem(sideStorageKey);
+    if (storedSide === "left" || storedSide === "right") {
+      setSide(storedSide);
+    }
+  }, [sideStorageKey]);
+
+  const handleSideChange = (newSide: Side) => {
+    setSide(newSide);
+    localStorage.setItem(sideStorageKey, newSide);
+    setAiMessage(""); // any guidance on screen was written for the other side
+  };
 
   // Fetch data from the API
   useEffect(() => {
     if (!userId) return;
     const fetchData = async () => {
       try {
-        console.log(workoutName)
         const response = await fetch(
-          `http://127.0.0.1:5000/api/users/${userId}/${workoutName}`,
+          `${API_URL}/api/users/${userId}/${workoutName}`,
           {
             headers: {
               "Content-Type": "application/json",
@@ -67,8 +81,7 @@ const WorkoutProgressPage = ({
         if (!response.ok) {
           throw new Error(`Error: ${response.statusText}`);
         }
-        const data = await response.json();
-        console.log(data);
+        const data: Measurement[] = await response.json();
         // Sort data by timestamp ascending
         data.sort(
           (a, b) =>
@@ -82,29 +95,39 @@ const WorkoutProgressPage = ({
     fetchData();
   }, [userId, workoutName]);
 
-  // Fetch user-specific guidance from backend
+  // A measurement taken on this page has been stored: add it to the list so
+  // the chart and the clips update without a reload.
+  const handleMeasurementSaved = (measurement: Measurement) => {
+    setDataPoints((prev) => [...prev, measurement]);
+  };
+
+  // Only the selected side is charted, listed and sent for guidance. Records
+  // saved before sides were tracked have no `side`; they count as "right".
+  // Old records can also lack a value or a snapshot (null); those are skipped
+  // because they cannot be charted or shown as a clip.
+  const sideDataPoints = dataPoints.filter(
+    (dp) =>
+      (dp.side ?? "right") === side && dp.value != null && dp.imageUrl != null
+  );
+
+  // Fetch guidance from the backend. Only the workout name and each
+  // measurement's timestamp and angle are sent: the system prompt lives on the
+  // server, and the patient's name never leaves the browser.
   const fetchExerciseGuidance = async () => {
     setAiMessage("Loading..."); // <-- Show loading immediately
 
-    // Note: The backend max_output_tokens is set low
-    const systemMessage = `You are a highly knowledgeable AI specializing in physical therapy, rehabilitation exercises, and injury prevention. Your task is to provide accurate, step-by-step instructions for performing various physical therapy stretches and strengthening exercises. In addition, you will also offer detailed guidance on the angles at which different joints should be positioned or moved during these exercises to optimize performance and prevent injury. Your responses should be clear, concise, encouraging, and professional, targeting users recovering from injuries or improving flexibility and strength. Include information on recommended repetitions, sets, angles of exertion, and safety precautions whenever applicable. Ensure the explanations are easy to understand and follow a logical progression. The data is given in degrees. Limit your response to five lines. Do not use markdown formatting, only plaintext.`;
-
-    // Split the original user message: prefix is instruction, body is data.
-    const userInstructionPrefix = `Based on the following data points for the ${workoutName} exercise, provide a brief analysis of the user's progress and suggestions for improvement. Address the message to the user named ${userName}`;
-    console.log(JSON.stringify(dataPoints));
-    const bodyContent = JSON.stringify(dataPoints); // The data itself
-
     try {
-      const response = await fetch("http://127.0.0.1:5000/api/ask-gemini", {
+      const response = await fetch(`${API_URL}/api/guidance`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          system: systemMessage,
-          user: userInstructionPrefix,
-          body: bodyContent,
-          // Backend handles temp, model, max_tokens etc.
+          workout: workoutName,
+          measurements: sideDataPoints.map(({ timestamp, value }) => ({
+            timestamp,
+            value,
+          })),
         }),
       });
 
@@ -132,8 +155,9 @@ const WorkoutProgressPage = ({
         if (done) {
           break; // Exit loop when stream is finished
         }
-        // Decode the chunk (Uint8Array) to text
-        const chunkText = decoder.decode(value);
+        // Decode the chunk (Uint8Array) to text. `stream: true` keeps a
+        // multi-byte character such as "°" intact when it is split across chunks.
+        const chunkText = decoder.decode(value, { stream: true });
         // Append the decoded chunk to the existing message state
         setAiMessage((prev) => prev + chunkText);
       }
@@ -150,7 +174,7 @@ const WorkoutProgressPage = ({
 
   // Wrapper function to trigger fetch
   const handleFetchGuidance = async () => {
-    if (dataPoints.length > 0) {
+    if (sideDataPoints.length > 0) {
       try {
         await fetchExerciseGuidance();
       } catch (error) {
@@ -160,26 +184,30 @@ const WorkoutProgressPage = ({
     }
   };
 
-  // Assign fake dates based on today's date minus 14 days
-  const assignFakeDates = (num) => {
-    const dates = [];
-    const today = new Date();
-    for (let i = num - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(today.getDate() - i);
-      const day = d.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      });
-      dates.push(day);
-    }
-    return dates;
-  };
+  const recentPoints = sideDataPoints.slice(-14); // Last 14 or fewer, oldest first
 
-  const labels = assignFakeDates(
-    dataPoints.length > 14 ? 14 : dataPoints.length
-  );
-  const angles = dataPoints.slice(-14).map((dp) => dp.value); // Last 14 or fewer
+  // X-axis labels from the real timestamps: "Dec 9", or "Dec 9, 2:41 PM" for
+  // points that share a calendar day with another shown point (their labels
+  // would otherwise be identical).
+  const days = recentPoints.map((dp) => new Date(dp.timestamp).toDateString());
+  const labels = recentPoints.map((dp, i) => {
+    const sharesDay = days.indexOf(days[i]) !== days.lastIndexOf(days[i]);
+    return new Date(dp.timestamp).toLocaleString(
+      "en-US",
+      sharesDay
+        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+        : { month: "short", day: "numeric" }
+    );
+  });
+  const angles = recentPoints.map((dp) => dp.value);
+  // Green or red needs two readings to compare; with fewer there is no trend
+  // to show yet, so the chart stays neutral.
+  const trend =
+    angles.length < 2
+      ? "none"
+      : angles[angles.length - 1] >= angles[0]
+      ? "up"
+      : "down";
 
   const chartData = {
     labels,
@@ -187,7 +215,8 @@ const WorkoutProgressPage = ({
       {
         label: "Degrees",
         data: angles,
-        borderColor: angles[angles.length - 1] >= angles[0] ? "green" : "red",
+        borderColor:
+          trend === "up" ? "green" : trend === "down" ? "red" : "gray",
         backgroundColor: "rgba(0, 0, 0, 0)", // Transparent fill
         fill: false,
         tension: 0.4, // Smooth curves
@@ -195,13 +224,13 @@ const WorkoutProgressPage = ({
     ],
   };
 
-  const chartOptions = {
+  const chartOptions: ChartOptions<"line"> = {
     responsive: true,
     plugins: {
       legend: { display: false },
       title: {
         display: true,
-        text: "Workout Progress Over 2 Weeks",
+        text: "Range of motion over time",
         font: { size: 18 },
       },
     },
@@ -290,6 +319,23 @@ const WorkoutProgressPage = ({
       <p className="text-xl text-center text-gray-600 mb-8 mx-4">
         {description}
       </p>
+      {/* Side toggle: which side of the body is measured and shown */}
+      <div className="flex justify-center gap-2 mb-4">
+        {(["left", "right"] as const).map((option) => (
+          <button
+            key={option}
+            onClick={() => handleSideChange(option)}
+            aria-pressed={side === option}
+            className={`px-3 py-1 rounded shadow-md capitalize ${
+              side === option
+                ? "bg-blue-500 text-white"
+                : "bg-white text-black hover:bg-slate-50"
+            }`}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
       {/* Live Video Frame */}
       <div className="flex justify-center mb-8">
         <div className="w-4/5 md:w-3/5">
@@ -299,6 +345,9 @@ const WorkoutProgressPage = ({
             processingType={processingType}
             streaming={true}
             includeButton={true}
+            workoutName={workoutName} // so the backend files measurements under this workout
+            side={side}
+            onMeasurementSaved={handleMeasurementSaved}
           />
         </div>
       </div>
@@ -308,9 +357,11 @@ const WorkoutProgressPage = ({
         {/* Workout Progress Chart */}
         <h2
           className={`text-3xl font-semibold mb-4 ${
-            angles[angles.length - 1] >= angles[0]
+            trend === "up"
               ? "text-green-600"
-              : "text-red-600"
+              : trend === "down"
+              ? "text-red-600"
+              : "text-gray-700"
           }`}
         >
           Progress Chart
@@ -350,7 +401,7 @@ const WorkoutProgressPage = ({
               className="flex space-x-8 overflow-x-auto w-4/5 scroll-smooth p-4"
               style={{ scrollBehavior: "smooth" }}
             >
-              {dataPoints.slice(-14).map((clip, index) => {
+              {recentPoints.map((clip, index) => {
                 const date = new Date(clip.timestamp);
                 const formattedDate = date.toLocaleDateString("en-US", {
                   month: "short",
@@ -360,13 +411,18 @@ const WorkoutProgressPage = ({
                   <div
                     key={index}
                     className="flex-shrink-0 relative transition-transform duration-300 hover:scale-105"
-                    ref={(el) => (clipRefs.current[index] = el)}
+                    ref={(el) => {
+                      clipRefs.current[index] = el;
+                    }}
                   >
                     <div className="border-2 border-gray-300 rounded-lg p-3">
                       <div
                         className="relative cursor-pointer"
                         onClick={() => {
                           setEnlargedMedia(clip);
+                          // A playable (H.264) clip plays in the overlay;
+                          // any other clip can only be downloaded.
+                          if (clip.playable) return;
                           // Trigger download
                           const link = document.createElement("a");
                           link.href = clip.videoUrl; // Assuming clip has a videoUrl property
@@ -425,21 +481,30 @@ const WorkoutProgressPage = ({
             className="relative bg-white p-2 rounded-lg shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
-            <Image
-              src={enlargedMedia.imageUrl}
-              alt="Enlarged Media"
-              width={800} // Set the desired width
-              height={600} // Set the desired height
-              className="max-w-full max-h-[80vh] rounded-lg cursor-pointer"
-              onClick={() => {
-                const link = document.createElement("a");
-                link.href = enlargedMedia.videoUrl;
-                link.download = "video.mp4"; // You can set the desired file name here
-                document.body.appendChild(link);
-                link.click();
-                document.body.removeChild(link);
-              }}
-            />
+            {enlargedMedia.playable ? (
+              <video
+                src={enlargedMedia.videoUrl}
+                controls
+                autoPlay
+                className="max-w-full max-h-[80vh] rounded-lg"
+              />
+            ) : (
+              <Image
+                src={enlargedMedia.imageUrl}
+                alt="Enlarged Media"
+                width={800} // Set the desired width
+                height={600} // Set the desired height
+                className="max-w-full max-h-[80vh] rounded-lg cursor-pointer"
+                onClick={() => {
+                  const link = document.createElement("a");
+                  link.href = enlargedMedia.videoUrl;
+                  link.download = "video.mp4"; // You can set the desired file name here
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                }}
+              />
+            )}
             <button
               onClick={() => setEnlargedMedia(null)}
               className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1"

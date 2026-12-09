@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import io, { Socket } from "socket.io-client";
+import { API_URL } from "@/lib/config";
 
 const VideoStream = () => {
   const [socket, setSocket] = useState<Socket | null>(null);
@@ -10,7 +11,7 @@ const VideoStream = () => {
 
   useEffect(() => {
     // Initialize WebSocket connection with WebSocket-only transport
-    const newSocket = io("http://127.0.0.1:5000", {
+    const newSocket = io(API_URL, {
       transports: ["websocket"], // Force WebSocket connection, skip polling
     });
 

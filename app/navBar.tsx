@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { API_URL } from "@/lib/config";
 
 export default function NavBar() {
   const [userData, setUserData] = useState(null);
@@ -17,7 +18,7 @@ export default function NavBar() {
   }, []);
 
   const fetchUserData = async (userId: string) => {
-    const response = await fetch(`http://127.0.0.1:5000/api/users/${userId}`, {
+    const response = await fetch(`${API_URL}/api/users/${userId}`, {
       method: "GET",
     });
     if (response.ok) {
@@ -35,7 +36,7 @@ export default function NavBar() {
 
   const handleSignIn = () => {
     const userId = prompt(
-      "Please enter your user ID:\n(e.g. Bob_8f0c3aae-30ce-4c6d-b6d1-0c3993e1808d)"
+      "Please enter your user ID:\n(the local backend creates one called: demo)"
     );
     if (userId) {
       localStorage.setItem("userId", userId);
@@ -78,7 +79,7 @@ export default function NavBar() {
               Sign Out
             </button>
           ) : (
-            // example user_id for sign in "Bob_8f0c3aae-30ce-4c6d-b6d1-0c3993e1808d"
+            // with the backend's local storage, the seeded user id is "demo"
             <button
               onClick={handleSignIn}
               className="bg-sky-500 text-white text-lg font-bold py-2 px-4 w-28 text-center rounded-lg ml-4 cursor-pointer hover:bg-sky-700 transition duration-300"

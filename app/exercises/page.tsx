@@ -1,5 +1,4 @@
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -87,12 +86,6 @@ export default function Component() {
         <div className="max-w-4xl mx-auto">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {videoData.map((video) => {
-              const progressValue =
-                (video.id * 27456783 +
-                  ((video.id * 2364372) % 325) +
-                  video.id -
-                  ((video.id * 2371) % 236)) %
-                (100 - video.id * 3);
               return (
                 <Link key={video.id} href={`/exercises/${video.id}`}>
                   <Card
@@ -143,10 +136,6 @@ export default function Component() {
                           );
                         })}
                       </div>
-                      <Progress value={progressValue} className="h-2" />
-                      <p className="text-sm text-gray-500 mt-2">
-                        {progressValue}% complete
-                      </p>
                     </CardContent>
                   </Card>
                 </Link>
