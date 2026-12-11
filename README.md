@@ -30,7 +30,11 @@ GeomPT is an AI-powered web platform for physical therapy providers to track and
 
 Not checked: a real webcam (every run used a video file), a slow network, guidance from a real LLM (the run had no key, so only the "not configured" reply was checked), Firebase storage (the run used local files), Safari and Firefox, and phones.
 
-### Run it with the local backend
+### Run the whole app with one command
+
+From the [backend repo](https://github.com/wildwastaken/geompt-backend/tree/hardening-pass): `./start.sh` starts both servers (it uses this folder if it sits next to the backend as `frontend` or `geompt-frontend`, and clones it otherwise), then opens http://localhost:3000. Sign in as `demo`.
+
+### Run it with the local backend by hand
 
 ```bash
 # terminal 1, in the backend repo: no cloud account needed
